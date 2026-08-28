@@ -1,0 +1,1050 @@
+     1→'use client';
+     2→
+     3→import { useCallback, useEffect, useMemo, useState } from 'react';
+     4→import { AnimatePresence, motion } from 'framer-motion';
+     5→import { format, parse } from 'date-fns';
+     6→import { isSunday } from 'date-fns';
+     7→import {
+     8→  ArrowLeft,
+     9→  ArrowRight,
+    10→  Check,
+    11→  Clock,
+    12→  User,
+    13→  Scissors,
+    14→  Calendar as CalendarIcon,
+    15→  CreditCard,
+    16→  Sparkles,
+    17→  X,
+    18→} from 'lucide-react';
+    19→import { toast } from 'sonner';
+    20→
+    21→import { useAppStore } from '@/lib/store';
+    22→import { Button } from '@/components/ui/button';
+    23→import { Card, CardContent } from '@/components/ui/card';
+    24→import { Badge } from '@/components/ui/badge';
+    25→import { Input } from '@/components/ui/input';
+    26→import { Textarea } from '@/components/ui/textarea';
+    27→import {
+    28→  Select,
+    29→  SelectTrigger,
+    30→  SelectValue,
+    31→  SelectContent,
+    32→  SelectItem,
+    33→} from '@/components/ui/select';
+    34→import { Calendar } from '@/components/ui/calendar';
+    35→import { Label } from '@/components/ui/label';
+    36→
+    37→// ---------- Types ----------
+    38→
+    39→interface Service {
+    40→  id: string;
+    41→  name: string;
+    42→  price: number;
+    43→  duration: number;
+    44→  description?: string;
+    45→}
+    46→
+    47→interface StaffMember {
+    48→  id: string;
+    49→  name: string;
+    50→  role: string;
+    51→}
+    52→
+    53→// ---------- Helpers ----------
+    54→
+    55→function formatTime(time24: string): string {
+    56→  const parsed = parse(time24, 'HH:mm', new Date());
+    57→  return format(parsed, 'h:mm a');
+    58→}
+    59→
+    60→const today = new Date();
+    61→today.setHours(0, 0, 0, 0);
+    62→
+    63→// ---------- Animation Variants ----------
+    64→
+    65→const slideVariants = {
+    66→  enter: (direction: number) => ({
+    67→    x: direction > 0 ? 300 : -300,
+    68→    opacity: 0,
+    69→  }),
+    70→  center: { x: 0, opacity: 1 },
+    71→  exit: (direction: number) => ({
+    72→    x: direction < 0 ? 300 : -300,
+    73→    opacity: 0,
+    74→  }),
+    75→};
+    76→
+    77→// ---------- Step Indicator ----------
+    78→
+    79→const stepLabels = ['Services', 'Stylist', 'Date & Time', 'Confirm'];
+    80→
+    81→function StepIndicator({ currentStep }: { currentStep: number }) {
+    82→  return (
+    83→    <div className="flex items-center justify-center gap-1 sm:gap-2 mb-6 sm:mb-8">
+    84→      {stepLabels.map((label, i) => {
+    85→        const stepNum = i + 1;
+    86→        const isCompleted = stepNum < currentStep;
+    87→        const isCurrent = stepNum === currentStep;
+    88→        return (
+    89→          <div key={stepNum} className="flex items-center">
+    90→            <div className="flex flex-col items-center gap-1">
+    91→              <div
+    92→                className={`flex items-center justify-center size-8 sm:size-9 rounded-full text-sm font-semibold transition-colors duration-300 ${
+    93→                  isCompleted
+    94→                    ? 'bg-rose-600 text-white'
+    95→                    : isCurrent
+    96→                    ? 'bg-rose-600 text-white ring-4 ring-rose-600/20'
+    97→                    : 'bg-muted text-muted-foreground'
+    98→                }`}
+    99→              >
+   100→                {isCompleted ? (
+   101→                  <Check className="size-4" />
+   102→                ) : (
+   103→                  stepNum
+   104→                )}
+   105→              </div>
+   106→              <span
+   107→                className={`text-[10px] sm:text-xs font-medium hidden sm:block ${
+   108→                  isCurrent ? 'text-rose-600' : 'text-muted-foreground'
+   109→                }`}
+   110→              >
+   111→                {label}
+   112→              </span>
+   113→            </div>
+   114→            {i < stepLabels.length - 1 && (
+   115→              <div
+   116→                className={`w-6 sm:w-12 h-0.5 mx-1 sm:mx-2 rounded-full transition-colors duration-300 ${
+   117→                  stepNum < currentStep ? 'bg-rose-600' : 'bg-muted'
+   118→                }`}
+   119→              />
+   120→            )}
+   121→          </div>
+   122→        );
+   123→      })}
+   124→    </div>
+   125→  );
+   126→}
+   127→
+   128→// ---------- STEP 1: Select Services ----------
+   129→
+   130→function StepSelectServices({
+   131→  onContinue,
+   132→}: {
+   133→  onContinue: () => void;
+   134→}) {
+   135→  const { booking, addService, removeService } = useAppStore();
+   136→  const [services, setServices] = useState<Service[]>([]);
+   137→  const [loading, setLoading] = useState(true);
+   138→
+   139→  useEffect(() => {
+   140→    async function fetchServices() {
+   141→      try {
+   142→        const res = await fetch('/api/services');
+   143→        if (res.ok) {
+   144→          const data = await res.json();
+   145→          setServices(Array.isArray(data) ? data : data.services ?? []);
+   146→        }
+   147→      } catch {
+   148→        toast.error('Failed to load services');
+   149→      } finally {
+   150→        setLoading(false);
+   151→      }
+   152→    }
+   153→    fetchServices();
+   154→  }, []);
+   155→
+   156→  const isSelected = useCallback(
+   157→    (id: string) => booking.selectedServices.some((s) => s.id === id),
+   158→    [booking.selectedServices]
+   159→  );
+   160→
+   161→  const toggleService = useCallback(
+   162→    (service: Service) => {
+   163→      if (isSelected(service.id)) {
+   164→        removeService(service.id);
+   165→      } else {
+   166→        addService(service);
+   167→      }
+   168→    },
+   169→    [isSelected, addService, removeService]
+   170→  );
+   171→
+   172→  const totalPrice = useMemo(
+   173→    () => booking.selectedServices.reduce((sum, s) => sum + s.price, 0),
+   174→    [booking.selectedServices]
+   175→  );
+   176→
+   177→  const totalDuration = useMemo(
+   178→    () => booking.selectedServices.reduce((sum, s) => sum + s.duration, 0),
+   179→    [booking.selectedServices]
+   180→  );
+   181→
+   182→  return (
+   183→    <motion.div
+   184→      key="step1"
+   185→      custom={1}
+   186→      variants={slideVariants}
+   187→      initial="enter"
+   188→      animate="center"
+   189→      exit="exit"
+   190→      transition={{ duration: 0.3, ease: 'easeInOut' }}
+   191→    >
+   192→      <div className="text-center mb-6">
+   193→        <h2 className="text-xl sm:text-2xl font-bold text-foreground">
+   194→          <Sparkles className="inline-block size-5 sm:size-6 text-amber-500 mr-2 -mt-1" />
+   195→          Select Your Services
+   196→        </h2>
+   197→        <p className="text-muted-foreground text-sm mt-1">
+   198→          Choose one or more services for your appointment
+   199→        </p>
+   200→      </div>
+   201→
+   202→      {loading ? (
+   203→        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+   204→          {Array.from({ length: 6 }).map((_, i) => (
+   205→            <div
+   206→              key={i}
+   207→              className="h-36 rounded-xl bg-muted animate-pulse"
+   208→            />
+   209→          ))}
+   210→        </div>
+   211→      ) : services.length === 0 ? (
+   212→        <div className="text-center py-12 text-muted-foreground">
+   213→          <Scissors className="size-10 mx-auto mb-3 opacity-40" />
+   214→          <p>No services available at the moment.</p>
+   215→        </div>
+   216→      ) : (
+   217→        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 max-h-[480px] overflow-y-auto pr-1 scrollbar-thin">
+   218→          {services.map((service) => {
+   219→            const selected = isSelected(service.id);
+   220→            return (
+   221→              <Card
+   222→                key={service.id}
+   223→                className={`relative cursor-pointer transition-all duration-200 hover:shadow-md py-0 gap-0 ${
+   224→                  selected
+   225→                    ? 'border-rose-600 border-2 shadow-md ring-2 ring-rose-600/20'
+   226→                    : 'border-border hover:border-rose-300'
+   227→                }`}
+   228→                onClick={() => toggleService(service)}
+   229→              >
+   230→                <CardContent className="p-4">
+   231→                  <div className="flex items-start justify-between">
+   232→                    <div className="flex-1 min-w-0">
+   233→                      <h3 className="font-semibold text-sm truncate">
+   234→                        {service.name}
+   235→                      </h3>
+   236→                      {service.description && (
+   237→                        <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
+   238→                          {service.description}
+   239→                        </p>
+   240→                      )}
+   241→                    </div>
+   242→                    {selected && (
+   243→                      <div className="flex-shrink-0 ml-2">
+   244→                        <div className="size-6 rounded-full bg-rose-600 flex items-center justify-center">
+   245→                          <Check className="size-3.5 text-white" />
+   246→                        </div>
+   247→                      </div>
+   248→                    )}
+   249→                  </div>
+   250→                  <div className="flex items-center gap-3 mt-3">
+   251→                    <Badge
+   252→                      variant="secondary"
+   253→                      className="bg-amber-100 text-amber-800 hover:bg-amber-100 text-xs font-medium"
+   254→                    >
+   255→                      <Clock className="size-3 mr-1" />
+   256→                      {service.duration} min
+   257→                    </Badge>
+   258→                    <span className="text-sm font-bold text-rose-600">
+   259→                      ${service.price.toFixed(2)}
+   260→                    </span>
+   261→                  </div>
+   262→                </CardContent>
+   263→              </Card>
+   264→            );
+   265→          })}
+   266→        </div>
+   267→      )}
+   268→
+   269→      {/* Bottom bar */}
+   270→      <div className="mt-6 flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-xl bg-muted/50 border">
+   271→        <div className="text-sm text-muted-foreground">
+   272→          {booking.selectedServices.length > 0 ? (
+   273→            <>
+   274→              <span className="font-semibold text-foreground">
+   275→                {booking.selectedServices.length}{' '}
+   276→                {booking.selectedServices.length === 1 ? 'service' : 'services'}
+   277→              </span>
+   278→              {' · '}
+   279→              <span>{totalDuration} min</span>
+   280→              {' · '}
+   281→              <span className="font-semibold text-rose-600">
+   282→                ${totalPrice.toFixed(2)}
+   283→              </span>
+   284→            </>
+   285→          ) : (
+   286→            'No services selected'
+   287→          )}
+   288→        </div>
+   289→        <Button
+   290→          onClick={onContinue}
+   291→          disabled={booking.selectedServices.length === 0}
+   292→          className="bg-rose-600 hover:bg-rose-700 text-white min-w-[140px]"
+   293→        >
+   294→          Next
+   295→          <ArrowRight className="size-4 ml-1" />
+   296→        </Button>
+   297→      </div>
+   298→    </motion.div>
+   299→  );
+   300→}
+   301→
+   302→// ---------- STEP 2: Select Stylist ----------
+   303→
+   304→function StepSelectStylist({
+   305→  onBack,
+   306→  onContinue,
+   307→}: {
+   308→  onBack: () => void;
+   309→  onContinue: () => void;
+   310→}) {
+   311→  const { booking, setStaff } = useAppStore();
+   312→  const [staff, setStaffList] = useState<StaffMember[]>([]);
+   313→  const [loading, setLoading] = useState(true);
+   314→
+   315→  useEffect(() => {
+   316→    async function fetchStaff() {
+   317→      try {
+   318→        const res = await fetch('/api/staff');
+   319→        if (res.ok) {
+   320→          const data = await res.json();
+   321→          setStaffList(Array.isArray(data) ? data : data.staff ?? []);
+   322→        }
+   323→      } catch {
+   324→        toast.error('Failed to load stylists');
+   325→      } finally {
+   326→        setLoading(false);
+   327→      }
+   328→    }
+   329→    fetchStaff();
+   330→  }, []);
+   331→
+   332→  const getInitials = (name: string) =>
+   333→    name
+   334→      .split(' ')
+   335→      .map((n) => n[0])
+   336→      .join('')
+   337→      .toUpperCase()
+   338→      .slice(0, 2);
+   339→
+   340→  return (
+   341→    <motion.div
+   342→      key="step2"
+   343→      custom={1}
+   344→      variants={slideVariants}
+   345→      initial="enter"
+   346→      animate="center"
+   347→      exit="exit"
+   348→      transition={{ duration: 0.3, ease: 'easeInOut' }}
+   349→    >
+   350→      <div className="text-center mb-6">
+   351→        <h2 className="text-xl sm:text-2xl font-bold text-foreground">
+   352→          <User className="inline-block size-5 sm:size-6 text-amber-500 mr-2 -mt-1" />
+   353→          Choose Your Stylist
+   354→        </h2>
+   355→        <p className="text-muted-foreground text-sm mt-1">
+   356→          Select your preferred stylist for the best experience
+   357→        </p>
+   358→      </div>
+   359→
+   360→      {loading ? (
+   361→        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+   362→          {Array.from({ length: 4 }).map((_, i) => (
+   363→            <div
+   364→              key={i}
+   365→              className="h-44 rounded-xl bg-muted animate-pulse"
+   366→            />
+   367→          ))}
+   368→        </div>
+   369→      ) : staff.length === 0 ? (
+   370→        <div className="text-center py-12 text-muted-foreground">
+   371→          <User className="size-10 mx-auto mb-3 opacity-40" />
+   372→          <p>No stylists available.</p>
+   373→        </div>
+   374→      ) : (
+   375→        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 max-h-[420px] overflow-y-auto pr-1 scrollbar-thin">
+   376→          {staff.map((member) => {
+   377→            const selected = booking.selectedStaffId === member.id;
+   378→            return (
+   379→              <Card
+   380→                key={member.id}
+   381→                className={`cursor-pointer transition-all duration-200 hover:shadow-md py-0 gap-0 ${
+   382→                  selected
+   383→                    ? 'border-rose-600 border-2 shadow-md ring-2 ring-rose-600/20'
+   384→                    : 'border-border hover:border-rose-300'
+   385→                }`}
+   386→                onClick={() => setStaff(member.id, member.name)}
+   387→              >
+   388→                <CardContent className="p-4 flex flex-col items-center text-center gap-3">
+   389→                  <div
+   390→                    className={`size-14 rounded-full flex items-center justify-center text-white font-bold text-lg ${
+   391→                      selected
+   392→                        ? 'bg-rose-600'
+   393→                        : 'bg-gradient-to-br from-rose-400 to-amber-400'
+   394→                    }`}
+   395→                  >
+   396→                    {getInitials(member.name)}
+   397→                  </div>
+   398→                  <div>
+   399→                    <h3 className="font-semibold text-sm">{member.name}</h3>
+   400→                    <p className="text-xs text-muted-foreground mt-0.5">
+   401→                      {member.role}
+   402→                    </p>
+   403→                  </div>
+   404→                  {selected && (
+   405→                    <Badge className="bg-rose-100 text-rose-700 hover:bg-rose-100 text-xs font-medium">
+   406→                      <Check className="size-3 mr-1" />
+   407→                      Selected
+   408→                    </Badge>
+   409→                  )}
+   410→                </CardContent>
+   411→              </Card>
+   412→            );
+   413→          })}
+   414→        </div>
+   415→      )}
+   416→
+   417→      <div className="mt-6 flex items-center justify-between">
+   418→        <Button
+   419→          variant="outline"
+   420→          onClick={onBack}
+   421→          className="min-w-[120px]"
+   422→        >
+   423→          <ArrowLeft className="size-4 mr-1" />
+   424→          Back
+   425→        </Button>
+   426→        <Button
+   427→          onClick={onContinue}
+   428→          disabled={!booking.selectedStaffId}
+   429→          className="bg-rose-600 hover:bg-rose-700 text-white min-w-[140px]"
+   430→        >
+   431→          Next
+   432→          <ArrowRight className="size-4 ml-1" />
+   433→        </Button>
+   434→      </div>
+   435→    </motion.div>
+   436→  );
+   437→}
+   438→
+   439→// ---------- STEP 3: Select Date & Time ----------
+   440→
+   441→function StepSelectDateTime({
+   442→  onBack,
+   443→  onContinue,
+   444→}: {
+   445→  onBack: () => void;
+   446→  onContinue: () => void;
+   447→}) {
+   448→  const { booking, setDate, setTime } = useAppStore();
+   449→  const [timeSlots, setTimeSlots] = useState<string[]>([]);
+   450→  const [slotsLoading, setSlotsLoading] = useState(false);
+   451→
+   452→  useEffect(() => {
+   453→    if (booking.selectedStaffId && booking.selectedDate) {
+   454→      async function fetchAvailability() {
+   455→        setSlotsLoading(true);
+   456→        try {
+   457→          const res = await fetch(
+   458→            `/api/availability?staffId=${booking.selectedStaffId}&date=${booking.selectedDate}`
+   459→          );
+   460→          if (res.ok) {
+   461→            const data = await res.json();
+   462→            setTimeSlots(
+   463→              Array.isArray(data) ? data : data.slots ?? []
+   464→            );
+   465→          } else {
+   466→            setTimeSlots([]);
+   467→          }
+   468→        } catch {
+   469→          setTimeSlots([]);
+   470→        } finally {
+   471→          setSlotsLoading(false);
+   472→        }
+   473→      }
+   474→      fetchAvailability();
+   475→    } else {
+   476→      setTimeSlots([]);
+   477→    }
+   478→  }, [booking.selectedStaffId, booking.selectedDate]);
+   479→
+   480→  const handleDateSelect = useCallback(
+   481→    (date: Date | undefined) => {
+   482→ if (date) {
+   483→        setDate(format(date, 'yyyy-MM-dd'));
+   484→        setTime(null);
+   485→      }
+   486→    },
+   487→    [setDate, setTime]
+   488→  );
+   489→
+   490→  const isDayDisabled = useCallback((date: Date) => {
+   491→    const d = new Date(date);
+   492→    d.setHours(0, 0, 0, 0);
+   493→    return d < today || isSunday(date);
+   494→  }, []);
+   495→
+   496→  const calendarSelected = booking.selectedDate
+   497→    ? new Date(booking.selectedDate)
+   498→    : undefined;
+   499→
+   500→  // If no staff or date selected, show a message to go back
+   501→  if (!booking.selectedStaffId) {
+   502→    return (
+   503→      <motion.div
+   504→        key="step3"
+   505→        custom={1}
+   506→        variants={slideVariants}
+   507→        initial="enter"
+   508→        animate="center"
+   509→        exit="exit"
+   510→        transition={{ duration: 0.3, ease: 'easeInOut' }}
+   511→      >
+   512→        <div className="text-center mb-6">
+   513→          <h2 className="text-xl sm:text-2xl font-bold text-foreground">
+   514→            <CalendarIcon className="inline-block size-5 sm:size-6 text-amber-500 mr-2 -mt-1" />
+   515→            Select Date & Time
+   516→          </h2>
+   517→        </div>
+   518→        <div className="text-center py-16 text-muted-foreground">
+   519→          <User className="size-10 mx-auto mb-3 opacity-40" />
+   520→          <p className="mb-4">Please select a stylist first.</p>
+   521→          <Button variant="outline" onClick={onBack}>
+   522→            <ArrowLeft className="size-4 mr-1" />
+   523→            Back to Stylist Selection
+   524→          </Button>
+   525→        </div>
+   526→      </motion.div>
+   527→    );
+   528→  }
+   529→
+   530→  return (
+   531→    <motion.div
+   532→      key="step3"
+   533→      custom={1}
+   534→      variants={slideVariants}
+   535→      initial="enter"
+   536→      animate="center"
+   537→      exit="exit"
+   538→      transition={{ duration: 0.3, ease: 'easeInOut' }}
+   539→    >
+   540→      <div className="text-center mb-6">
+   541→        <h2 className="text-xl sm:text-2xl font-bold text-foreground">
+   542→          <CalendarIcon className="inline-block size-5 sm:size-6 text-amber-500 mr-2 -mt-1" />
+   543→          Select Date & Time
+   544→        </h2>
+   545→        <p className="text-muted-foreground text-sm mt-1">
+   546→          Pick your preferred date and time slot
+   547→        </p>
+   548→      </div>
+   549→
+   550→      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+   551→        {/* Calendar */}
+   552→        <Card className="py-0 gap-0">
+   553→          <CardContent className="p-4 flex justify-center">
+   554→            <Calendar
+   555→              mode="single"
+   556→              selected={calendarSelected}
+   557→              onSelect={handleDateSelect}
+   558→              disabled={isDayDisabled}
+   559→              classNames={{
+   560→                day: 'relative w-full h-full p-0 text-center [&:first-child[data-selected=true]_button]:rounded-l-md [&:last-child[data-selected=true]_button]:rounded-r-md group/day aspect-square select-none',
+   561→              }}
+   562→            />
+   563→          </CardContent>
+   564→        </Card>
+   565→
+   566→        {/* Time Slots */}
+   567→        <Card className="py-0 gap-0">
+   568→          <CardContent className="p-4">
+   569→            <h3 className="font-semibold text-sm mb-3 flex items-center gap-2">
+   570→              <Clock className="size-4 text-rose-600" />
+   571→              Available Time Slots
+   572→            </h3>
+   573→
+   574→            {!booking.selectedDate ? (
+   575→              <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
+   576→                <CalendarIcon className="size-8 mb-2 opacity-40" />
+   577→                <p className="text-sm">Select a date to view available times</p>
+   578→              </div>
+   579→            ) : slotsLoading ? (
+   580→              <div className="grid grid-cols-3 gap-2">
+   581→                {Array.from({ length: 9 }).map((_, i) => (
+   582→                  <div
+   583→                    key={i}
+   584→                    className="h-10 rounded-lg bg-muted animate-pulse"
+   585→                  />
+   586→                ))}
+   587→              </div>
+   588→            ) : timeSlots.length === 0 ? (
+   589→              <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
+   590→                <X className="size-8 mb-2 opacity-40" />
+   591→                <p className="text-sm">No available time slots for this date</p>
+   592→              </div>
+   593→            ) : (
+   594→              <div className="grid grid-cols-3 gap-2 max-h-[320px] overflow-y-auto pr-1 scrollbar-thin">
+   595→                {timeSlots.map((slot) => {
+   596→                  const selected = booking.selectedTime === slot;
+   597→                  return (
+   598→                    <button
+   599→                      key={slot}
+   600→                      type="button"
+   601→                      onClick={() =>
+   602→                        setTime(selected ? null : slot)
+   603→                      }
+   604→                      className={`px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150 border ${
+   605→                        selected
+   606→                          ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+   607→                          : 'bg-background border-border hover:border-rose-400 hover:text-rose-600'
+   608→                      }`}
+   609→                    >
+   610→                      {formatTime(slot)}
+   611→                    </button>
+   612→                  );
+   613→                })}
+   614→              </div>
+   615→            )}
+   616→          </CardContent>
+   617→        </Card>
+   618→      </div>
+   619→
+   620→      <div className="mt-6 flex items-center justify-between">
+   621→        <Button
+   622→          variant="outline"
+   623→          onClick={onBack}
+   624→          className="min-w-[120px]"
+   625→        >
+   626→          <ArrowLeft className="size-4 mr-1" />
+   627→          Back
+   628→        </Button>
+   629→        <Button
+   630→          onClick={onContinue}
+   631→          disabled={!booking.selectedDate || !booking.selectedTime}
+   632→          className="bg-rose-600 hover:bg-rose-700 text-white min-w-[140px]"
+   633→        >
+   634→          Next
+   635→          <ArrowRight className="size-4 ml-1" />
+   636→        </Button>
+   637→      </div>
+   638→    </motion.div>
+   639→  );
+   640→}
+   641→
+   642→// ---------- STEP 4: Customer Info & Confirmation ----------
+   643→
+   644→function StepConfirmation({
+   645→  onBack,
+   646→}: {
+   647→  onBack: () => void;
+   648→}) {
+   649→  const {
+   650→    booking,
+   651→    setCustomerInfo,
+   652→    resetBooking,
+   653→    setCurrentView,
+   654→  } = useAppStore();
+   655→  const [submitting, setSubmitting] = useState(false);
+   656→  const [isSuccess, setIsSuccess] = useState(false);
+   657→
+   658→  const totalPrice = useMemo(
+   659→    () => booking.selectedServices.reduce((sum, s) => sum + s.price, 0),
+   660→    [booking.selectedServices]
+   661→  );
+   662→
+   663→  const totalDuration = useMemo(
+   664→    () => booking.selectedServices.reduce((sum, s) => sum + s.duration, 0),
+   665→    [booking.selectedServices]
+   666→  );
+   667→
+   668→  const formattedDate = booking.selectedDate
+   669→    ? format(new Date(booking.selectedDate + 'T00:00:00'), 'EEEE, MMMM d, yyyy')
+   670→    : '';
+   671→
+   672→  const formattedTime = booking.selectedTime
+   673→    ? formatTime(booking.selectedTime)
+   674→    : '';
+   675→
+   676→  const handleConfirm = async () => {
+   677→    if (!booking.customerName.trim() || !booking.customerPhone.trim()) {
+   678→      toast.error('Please fill in your name and phone number');
+   679→      return;
+   680→    }
+   681→
+   682→    setSubmitting(true);
+   683→    try {
+   684→      const res = await fetch('/api/appointments', {
+   685→        method: 'POST',
+   686→        headers: { 'Content-Type': 'application/json' },
+   687→        body: JSON.stringify({
+   688→          services: booking.selectedServices,
+   689→          staffId: booking.selectedStaffId,
+   690→          staffName: booking.selectedStaffName,
+   691→          date: booking.selectedDate,
+   692→          time: booking.selectedTime,
+   693→          customerName: booking.customerName,
+   694→          customerPhone: booking.customerPhone,
+   695→          customerEmail: booking.customerEmail,
+   696→          customerNotes: booking.customerNotes,
+   697→          totalPrice,
+   698→          totalDuration,
+   699→        }),
+   700→      });
+   701→
+   702→      if (!res.ok) {
+   703→        const err = await res.json().catch(() => ({}));
+   704→        throw new Error(err.error || 'Failed to create appointment');
+   705→      }
+   706→
+   707→      setIsSuccess(true);
+   708→      toast.success('Booking confirmed! We look forward to seeing you.');
+   709→    } catch (err) {
+   710→      toast.error(
+   711→        err instanceof Error ? err.message : 'Something went wrong. Please try again.'
+   712→      );
+   713→    } finally {
+   714→      setSubmitting(false);
+   715→    }
+   716→  };
+   717→
+   718→  const handleBookAnother = () => {
+   719→    resetBooking();
+   720→  };
+   721→
+   722→  const handleViewAppointments = () => {
+   723→    resetBooking();
+   724→    setCurrentView('appointments');
+   725→  };
+   726→
+   727→  // Success state
+   728→  if (isSuccess) {
+   729→    return (
+   730→      <motion.div
+   731→        key="step4-success"
+   732→        custom={1}
+   733→        variants={slideVariants}
+   734→        initial="enter"
+   735→        animate="center"
+   736→        exit="exit"
+   737→        transition={{ duration: 0.3, ease: 'easeInOut' }}
+   738→        className="flex flex-col items-center justify-center py-12 text-center"
+   739→      >
+   740→        <div className="size-16 rounded-full bg-rose-100 flex items-center justify-center mb-4">
+   741→          <Check className="size-8 text-rose-600" />
+   742→        </div>
+   743→        <h2 className="text-2xl font-bold text-foreground mb-2">
+   744→          Booking Confirmed!
+   745→        </h2>
+   746→        <p className="text-muted-foreground mb-8 max-w-md">
+   747→          Your appointment has been successfully booked. We&apos;ll send you a
+   748→          confirmation shortly.
+   749→        </p>
+   750→        <div className="flex flex-col sm:flex-row gap-3">
+   751→          <Button
+   752→            onClick={handleBookAnother}
+   753→            className="bg-rose-600 hover:bg-rose-700 text-white"
+   754→          >
+   755→            <Sparkles className="size-4 mr-1" />
+   756→            Book Another
+   757→          </Button>
+   758→          <Button variant="outline" onClick={handleViewAppointments}>
+   759→            <CalendarIcon className="size-4 mr-1" />
+   760→            View Appointments
+   761→          </Button>
+   762→        </div>
+   763→      </motion.div>
+   764→    );
+   765→  }
+   766→
+   767→  return (
+   768→    <motion.div
+   769→      key="step4"
+   770→      custom={1}
+   771→      variants={slideVariants}
+   772→      initial="enter"
+   773→      animate="center"
+   774→      exit="exit"
+   775→      transition={{ duration: 0.3, ease: 'easeInOut' }}
+   776→    >
+   777→      <div className="text-center mb-6">
+   778→        <h2 className="text-xl sm:text-2xl font-bold text-foreground">
+   779→          <CreditCard className="inline-block size-5 sm:size-6 text-amber-500 mr-2 -mt-1" />
+   780→          Confirm Your Booking
+   781→        </h2>
+   782→        <p className="text-muted-foreground text-sm mt-1">
+   783→          Review your selection and fill in your details
+   784→        </p>
+   785→      </div>
+   786→
+   787→      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+   788→        {/* Customer Info Form */}
+   789→        <Card className="py-0 gap-0">
+   790→          <CardContent className="p-4 sm:p-6">
+   791→            <h3 className="font-semibold text-sm mb-4 flex items-center gap-2">
+   792→              <User className="size-4 text-rose-600" />
+   793→              Your Information
+   794→            </h3>
+   795→
+   796→            <div className="space-y-4">
+   797→              <div className="space-y-2">
+   798→                <Label htmlFor="customerName">
+   799→                  Full Name <span className="text-rose-600">*</span>
+   800→                </Label>
+   801→                <Input
+   802→                  id="customerName"
+   803→                  placeholder="Jane Doe"
+   804→                  value={booking.customerName}
+   805→                  onChange={(e) =>
+   806→                    setCustomerInfo({ customerName: e.target.value })
+   807→                  }
+   808→                />
+   809→              </div>
+   810→
+   811→              <div className="space-y-2">
+   812→                <Label htmlFor="customerPhone">
+   813→                  Phone Number <span className="text-rose-600">*</span>
+   814→                </Label>
+   815→                <Input
+   816→                  id="customerPhone"
+   817→                  placeholder="(555) 123-4567"
+   818→                  type="tel"
+   819→                  value={booking.customerPhone}
+   820→                  onChange={(e) =>
+   821→                    setCustomerInfo({ customerPhone: e.target.value })
+   822→                  }
+   823→                />
+   824→              </div>
+   825→
+   826→              <div className="space-y-2">
+   827→                <Label htmlFor="customerEmail">
+   828→                  Email <span className="text-muted-foreground font-normal">(optional)</span>
+   829→                </Label>
+   830→                <Input
+   831→                  id="customerEmail"
+   832→                  placeholder="jane@example.com"
+   833→                  type="email"
+   834→                  value={booking.customerEmail}
+   835→                  onChange={(e) =>
+   836→                    setCustomerInfo({ customerEmail: e.target.value })
+   837→                  }
+   838→                />
+   839→              </div>
+   840→
+   841→              <div className="space-y-2">
+   842→                <Label htmlFor="customerNotes">
+   843→                  Notes <span className="text-muted-foreground font-normal">(optional)</span>
+   844→                </Label>
+   845→                <Textarea
+   846→                  id="customerNotes"
+   847→                  placeholder="Any special requests or preferences..."
+   848→                  value={booking.customerNotes}
+   849→                  onChange={(e) =>
+   850→                    setCustomerInfo({ customerNotes: e.target.value })
+   851→                  }
+   852→                  rows={3}
+   853→                />
+   854→              </div>
+   855→            </div>
+   856→          </CardContent>
+   857→        </Card>
+   858→
+   859→        {/* Summary Card */}
+   860→        <Card className="py-0 gap-0">
+   861→          <CardContent className="p-4 sm:p-6">
+   862→            <h3 className="font-semibold text-sm mb-4 flex items-center gap-2">
+   863→              <Sparkles className="size-4 text-amber-500" />
+   864→              Booking Summary
+   865→            </h3>
+   866→
+   867→            {/* Services */}
+   868→            <div className="mb-4">
+   869→              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
+   870→                Services
+   871→              </p>
+   872→              <div className="space-y-2">
+   873→                {booking.selectedServices.map((service) => (
+   874→                  <div
+   875→                    key={service.id}
+   876→                    className="flex items-center justify-between text-sm"
+   877→                  >
+   878→                    <div className="flex items-center gap-2">
+   879→                      <Scissors className="size-3.5 text-rose-500" />
+   880→                      <span>{service.name}</span>
+   881→                    </div>
+   882→                    <div className="flex items-center gap-3">
+   883→                      <span className="text-xs text-muted-foreground">
+   884→                        {service.duration}m
+   885→                      </span>
+   886→                      <span className="font-medium">
+   887→                        ${service.price.toFixed(2)}
+   888→                      </span>
+   889→                    </div>
+   890→                  </div>
+   891→                ))}
+   892→              </div>
+   893→            </div>
+   894→
+   895→            {/* Stylist */}
+   896→            <div className="mb-4 py-3 border-t border-b">
+   897→              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
+   898→                Stylist
+   899→              </p>
+   900→              <div className="flex items-center gap-2 text-sm">
+   901→                <User className="size-3.5 text-rose-500" />
+   902→                <span>{booking.selectedStaffName || 'Not selected'}</span>
+   903→              </div>
+   904→            </div>
+   905→
+   906→            {/* Date & Time */}
+   907→            <div className="mb-4">
+   908→              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
+   909→                Date & Time
+   910→              </p>
+   911→              <div className="flex items-center gap-2 text-sm">
+   912→                <CalendarIcon className="size-3.5 text-rose-500" />
+   913→                <span>
+   914→                  {formattedDate}
+   915→                  {formattedTime && (
+   916→                    <span className="text-rose-600 font-medium">
+   917→                      {' '}at {formattedTime}
+   918→                    </span>
+   919→                  )}
+   920→                </span>
+   921→              </div>
+   922→            </div>
+   923→
+   924→            {/* Total */}
+   925→            <div className="mt-6 p-4 rounded-xl bg-rose-50 border border-rose-100">
+   926→              <div className="flex items-center justify-between">
+   927→                <span className="text-sm font-medium text-rose-900">
+   928→                  Total ({totalDuration} min)
+   929→                </span>
+   930→                <span className="text-xl font-bold text-rose-600">
+   931→                  ${totalPrice.toFixed(2)}
+   932→                </span>
+   933→              </div>
+   934→            </div>
+   935→          </CardContent>
+   936→        </Card>
+   937→      </div>
+   938→
+   939→      <div className="mt-6 flex items-center justify-between">
+   940→        <Button
+   941→          variant="outline"
+   942→          onClick={onBack}
+   943→          className="min-w-[120px]"
+   944→          disabled={submitting}
+   945→        >
+   946→          <ArrowLeft className="size-4 mr-1" />
+   947→          Back
+   948→        </Button>
+   949→        <Button
+   950→          onClick={handleConfirm}
+   951→          disabled={submitting}
+   952→          className="bg-rose-600 hover:bg-rose-700 text-white min-w-[180px]"
+   953→        >
+   954→          {submitting ? (
+   955→            <>
+   956→              <span className="size-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+   957→              Confirming...
+   958→            </>
+   959→          ) : (
+   960→            <>
+   961→              <Check className="size-4 mr-1" />
+   962→              Confirm Booking
+   963→            </>
+   964→          )}
+   965→        </Button>
+   966→      </div>
+   967→    </motion.div>
+   968→  );
+   969→}
+   970→
+   971→// ---------- MAIN COMPONENT ----------
+   972→
+   973→export default function BookingView() {
+   974→  const { booking, setBookingStep, resetBooking, setCurrentView } =
+   975→    useAppStore();
+   976→  const [direction, setDirection] = useState(1);
+   977→
+   978→  const goNext = useCallback(() => {
+   979→    setDirection(1);
+   980→    setBookingStep(booking.step + 1);
+   981→  }, [booking.step, setBookingStep]);
+   982→
+   983→  const goBack = useCallback(() => {
+   984→    if (booking.step <= 1) {
+   985→      resetBooking();
+   986→      setCurrentView('home');
+   987→      return;
+   988→    }
+   989→    setDirection(-1);
+   990→    setBookingStep(booking.step - 1);
+   991→  }, [booking.step, setBookingStep, resetBooking, setCurrentView]);
+   992→
+   993→  // Reset to step 1 if someone navigates to booking without any context
+   994→  useEffect(() => {
+   995→    if (
+   996→      booking.step > 1 &&
+   997→      booking.selectedServices.length === 0 &&
+   998→      !booking.selectedStaffId
+   999→    ) {
+  1000→      setBookingStep(1);
+  1001→    }
+  1002→  }, [booking.step, booking.selectedServices.length, booking.selectedStaffId, setBookingStep]);
+  1003→
+  1004→  return (
+  1005→    <div className="min-h-screen bg-background">
+  1006→      <div className="max-w-4xl mx-auto px-4 py-6 sm:py-10">
+  1007→        {/* Header */}
+  1008→        <div className="flex items-center justify-between mb-4">
+  1009→          <button
+  1010→            type="button"
+  1011→            onClick={() => {
+  1012→              resetBooking();
+  1013→              setCurrentView('home');
+  1014→            }}
+  1015→            className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+  1016→          >
+  1017→            <X className="size-4" />
+  1018→            <span className="hidden sm:inline">Close</span>
+  1019→          </button>
+  1020→          <h1 className="text-lg sm:text-xl font-bold bg-gradient-to-r from-rose-600 to-amber-500 bg-clip-text text-transparent">
+  1021→            Luxe Salon
+  1022→          </h1>
+  1023→          <div className="w-16" /> {/* Spacer for centering */}
+  1024→        </div>
+  1025→
+  1026→        {/* Step Indicator */}
+  1027→        <StepIndicator currentStep={booking.step} />
+  1028→
+  1029→        {/* Step Content */}
+  1030→        <AnimatePresence mode="wait" custom={direction}>
+  1031→          {booking.step === 1 && (
+  1032→            <StepSelectServices key="step1" onContinue={goNext} />
+  1033→          )}
+  1034→          {booking.step === 2 && (
+  1035→            <StepSelectStylist key="step2" onBack={goBack} onContinue={goNext} />
+  1036→          )}
+  1037→          {booking.step === 3 && (
+  1038→            <StepSelectDateTime
+  1039→              key="step3"
+  1040→              onBack={goBack}
+  1041→              onContinue={goNext}
+  1042→            />
+  1043→          )}
+  1044→          {booking.step === 4 && <StepConfirmation key="step4" onBack={goBack} />}
+  1045→        </AnimatePresence>
+  1046→      </div>
+  1047→    </div>
+  1048→  );
+  1049→}
+  1050→

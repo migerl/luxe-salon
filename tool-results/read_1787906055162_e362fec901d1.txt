@@ -1,0 +1,886 @@
+     1→'use client';
+     2→
+     3→import { useEffect, useState } from 'react';
+     4→import { motion } from 'framer-motion';
+     5→import { useTheme } from 'next-themes';
+     6→import {
+     7→  Scissors,
+     8→  Sparkles,
+     9→  Clock,
+    10→  Star,
+    11→  ChevronRight,
+    12→  MapPin,
+    13→  Phone,
+    14→  Calendar,
+    15→  Users,
+    16→  Award,
+    17→  Menu,
+    18→  X,
+    19→  Sun,
+    20→  Moon,
+    21→} from 'lucide-react';
+    22→import { Button } from '@/components/ui/button';
+    23→import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+    24→import { Badge } from '@/components/ui/badge';
+    25→import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+    26→import { Skeleton } from '@/components/ui/skeleton';
+    27→import { useAppStore } from '@/lib/store';
+    28→
+    29→/* ------------------------------------------------------------------ */
+    30→/*  Types                                                              */
+    31→/* ------------------------------------------------------------------ */
+    32→
+    33→interface Service {
+    34→  id: string;
+    35→  name: string;
+    36→  description: string | null;
+    37→  duration: number;
+    38→  price: number;
+    39→  category: string;
+    40→}
+    41→
+    42→interface StaffMember {
+    43→  id: string;
+    44→  name: string;
+    45→  role: string;
+    46→  bio: string | null;
+    47→}
+    48→
+    49→/* ------------------------------------------------------------------ */
+    50→/*  Helpers                                                            */
+    51→/* ------------------------------------------------------------------ */
+    52→
+    53→const categoryColorMap: Record<string, string> = {
+    54→  Hair: 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300',
+    55→  Nails: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
+    56→  Skin: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300',
+    57→  Massage: 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300',
+    58→  Package: 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300',
+    59→};
+    60→
+    61→function getCategoryClasses(category: string) {
+    62→  return categoryColorMap[category] ?? 'bg-secondary text-secondary-foreground';
+    63→}
+    64→
+    65→function getInitials(name: string) {
+    66→  return name
+    67→    .split(' ')
+    68→    .map((w) => w[0])
+    69→    .join('')
+    70→    .toUpperCase()
+    71→    .slice(0, 2);
+    72→}
+    73→
+    74→/* ------------------------------------------------------------------ */
+    75→/*  Animation Variants                                                 */
+    76→/* ------------------------------------------------------------------ */
+    77→
+    78→const fadeInUp = {
+    79→  hidden: { opacity: 0, y: 30 },
+    80→  visible: { opacity: 1, y: 0, transition: { duration: 0.6, ease: 'easeOut' } },
+    81→};
+    82→
+    83→const staggerContainer = {
+    84→  hidden: { opacity: 0 },
+    85→  visible: {
+    86→    opacity: 1,
+    87→    transition: { staggerChildren: 0.12, delayChildren: 0.1 },
+    88→  },
+    89→};
+    90→
+    91→/* ------------------------------------------------------------------ */
+    92→/*  Skeleton loaders                                                   */
+    93→/* ------------------------------------------------------------------ */
+    94→
+    95→function ServiceCardSkeleton() {
+    96→  return (
+    97→    <Card className="py-0 gap-0 overflow-hidden">
+    98→      <CardHeader className="pb-3">
+    99→        <Skeleton className="h-5 w-16 rounded-md" />
+   100→        <Skeleton className="h-6 w-3/4 mt-1" />
+   101→      </CardHeader>
+   102→      <CardContent className="space-y-3">
+   103→        <Skeleton className="h-4 w-full" />
+   104→        <Skeleton className="h-4 w-5/6" />
+   105→        <div className="flex items-center justify-between pt-2">
+   106→          <Skeleton className="h-4 w-20" />
+   107→          <Skeleton className="h-4 w-14" />
+   108→        </div>
+   109→        <Skeleton className="h-9 w-full rounded-md mt-2" />
+   110→      </CardContent>
+   111→    </Card>
+   112→  );
+   113→}
+   114→
+   115→function StaffCardSkeleton() {
+   116→  return (
+   117→    <div className="min-w-[260px] max-w-[280px] flex-shrink-0">
+   118→      <Card className="py-0 gap-0">
+   119→        <CardContent className="flex flex-col items-center gap-3 pt-6 pb-6">
+   120→          <Skeleton className="h-16 w-16 rounded-full" />
+   121→          <Skeleton className="h-5 w-28" />
+   122→          <Skeleton className="h-4 w-20 rounded-md" />
+   123→          <Skeleton className="h-4 w-full" />
+   124→          <Skeleton className="h-4 w-4/5" />
+   125→        </CardContent>
+   126→      </Card>
+   127→    </div>
+   128→  );
+   129→}
+   130→
+   131→/* ================================================================== */
+   132→/*  HomeView                                                           */
+   133→/* ================================================================== */
+   134→
+   135→export default function HomeView() {
+   136→  const { setCurrentView, addService, setBookingStep } = useAppStore();
+   137→  const { theme, setTheme } = useTheme();
+   138→  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+   139→  const [mounted, setMounted] = useState(false);
+   140→
+   141→  // Data states
+   142→  const [services, setServices] = useState<Service[]>([]);
+   143→  const [staff, setStaff] = useState<StaffMember[]>([]);
+   144→  const [loadingServices, setLoadingServices] = useState(true);
+   145→  const [loadingStaff, setLoadingStaff] = useState(true);
+   146→
+   147→  useEffect(() => {
+   148→    setMounted(true);
+   149→  }, []);
+   150→
+   151→  // Fetch services
+   152→  useEffect(() => {
+   153→    async function load() {
+   154→      try {
+   155→        const res = await fetch('/api/services');
+   156→        if (res.ok) setServices(await res.json());
+   157→      } catch {
+   158→        /* silent */
+   159→      } finally {
+   160→        setLoadingServices(false);
+   161→      }
+   162→    }
+   163→    load();
+   164→  }, []);
+   165→
+   166→  // Fetch staff
+   167→  useEffect(() => {
+   168→    async function load() {
+   169→      try {
+   170→        const res = await fetch('/api/staff');
+   171→        if (res.ok) setStaff(await res.json());
+   172→      } catch {
+   173→        /* silent */
+   174→      } finally {
+   175→        setLoadingStaff(false);
+   176→      }
+   177→    }
+   178→    load();
+   179→  }, []);
+   180→
+   181→  // Navigation helpers
+   182→  const scrollToSection = (id: string) => {
+   183→    setMobileMenuOpen(false);
+   184→    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+   185→  };
+   186→
+   187→  const goToBooking = () => {
+   188→    setBookingStep(1);
+   189→    setCurrentView('booking');
+   190→  };
+   191→
+   192→  const handleBookService = (service: Service) => {
+   193→    addService({
+   194→      id: service.id,
+   195→      name: service.name,
+   196→      price: service.price,
+   197→      duration: service.duration,
+   198→    });
+   199→    setBookingStep(2);
+   200→    setCurrentView('booking');
+   201→  };
+   202→
+   203→  // Today's date string for the availability card
+   204→  const todayStr = new Date().toLocaleDateString('en-US', {
+   205→    weekday: 'long',
+   206→    month: 'long',
+   207→    day: 'numeric',
+   208→  });
+   209→
+   210→  return (
+   211→    <div className="min-h-screen flex flex-col">
+   212→      {/* ============================================================ */}
+   213→      {/*  NAVIGATION BAR                                                */}
+   214→      {/* ============================================================ */}
+   215→      <nav className="fixed top-0 left-0 right-0 z-50 glass">
+   216→        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+   217→          <div className="flex h-16 items-center justify-between">
+   218→            {/* Logo */}
+   219→            <button
+   220→              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+   221→              className="flex items-center gap-2 focus:outline-none"
+   222→            >
+   223→              <Scissors className="h-6 w-6 text-rose-600" />
+   224→              <span className="text-xl font-bold tracking-tight gradient-text">
+   225→                Luxe
+   226→              </span>
+   227→            </button>
+   228→
+   229→            {/* Desktop nav links */}
+   230→            <div className="hidden md:flex items-center gap-8">
+   231→              <button
+   232→                onClick={() => scrollToSection('services')}
+   233→                className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
+   234→              >
+   235→                Services
+   236→              </button>
+   237→              <button
+   238→                onClick={() => scrollToSection('team')}
+   239→                className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
+   240→              >
+   241→                Our Team
+   242→              </button>
+   243→              <Button
+   244→                onClick={goToBooking}
+   245→                className="bg-rose-600 hover:bg-rose-700 text-white"
+   246→              >
+   247→                Book Now
+   248→              </Button>
+   249→            </div>
+   250→
+   251→            {/* Right side: theme toggle + mobile menu */}
+   252→            <div className="flex items-center gap-2">
+   253→              {mounted && (
+   254→                <Button
+   255→                  variant="ghost"
+   256→                  size="icon"
+   257→                  onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+   258→                  aria-label="Toggle theme"
+   259→                >
+   260→                  {theme === 'dark' ? (
+   261→                    <Sun className="h-5 w-5" />
+   262→                  ) : (
+   263→                    <Moon className="h-5 w-5" />
+   264→                  )}
+   265→                </Button>
+   266→              )}
+   267→
+   268→              {/* Mobile hamburger */}
+   269→              <Button
+   270→                variant="ghost"
+   271→                size="icon"
+   272→                className="md:hidden"
+   273→                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+   274→                aria-label="Toggle menu"
+   275→              >
+   276→                {mobileMenuOpen ? (
+   277→                  <X className="h-5 w-5" />
+   278→                ) : (
+   279→                  <Menu className="h-5 w-5" />
+   280→                )}
+   281→              </Button>
+   282→            </div>
+   283→          </div>
+   284→        </div>
+   285→
+   286→        {/* Mobile dropdown menu */}
+   287→        {mobileMenuOpen && (
+   288→          <motion.div
+   289→            initial={{ opacity: 0, height: 0 }}
+   290→            animate={{ opacity: 1, height: 'auto' }}
+   291→            exit={{ opacity: 0, height: 0 }}
+   292→            className="md:hidden border-t glass"
+   293→          >
+   294→            <div className="flex flex-col gap-2 px-4 py-4">
+   295→              <button
+   296→                onClick={() => scrollToSection('services')}
+   297→                className="text-sm font-medium text-muted-foreground hover:text-foreground py-2 text-left"
+   298→              >
+   299→                Services
+   300→              </button>
+   301→              <button
+   302→                onClick={() => scrollToSection('team')}
+   303→                className="text-sm font-medium text-muted-foreground hover:text-foreground py-2 text-left"
+   304→              >
+   305→                Our Team
+   306→              </button>
+   307→              <Button
+   308→                onClick={goToBooking}
+   309→                className="bg-rose-600 hover:bg-rose-700 text-white w-full mt-1"
+   310→              >
+   311→                Book Now
+   312→              </Button>
+   313→            </div>
+   314→          </motion.div>
+   315→        )}
+   316→      </nav>
+   317→
+   318→      {/* ============================================================ */}
+   319→      {/*  HERO SECTION                                                  */
+   320→      {/* ============================================================ */}
+   321→      <section className="min-h-screen flex items-center pt-16">
+   322→        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 w-full py-16 md:py-24">
+   323→          <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-16 items-center">
+   324→            {/* Left content */}
+   325→            <motion.div
+   326→              initial="hidden"
+   327→              animate="visible"
+   328→              variants={staggerContainer}
+   329→              className="space-y-6"
+   330→            >
+   331→              <motion.div variants={fadeInUp}>
+   332→                <Badge
+   333→                  variant="outline"
+   334→                  className="text-rose-600 border-rose-300 dark:border-rose-700 dark:text-rose-400 px-3 py-1 text-sm"
+   335→                >
+   336→                  <Sparkles className="h-3.5 w-3.5 mr-1" />
+   337→                  Premium Salon Experience
+   338→                </Badge>
+   339→              </motion.div>
+   340→
+   341→              <motion.h1
+   342→                variants={fadeInUp}
+   343→                className="text-4xl sm:text-5xl lg:text-6xl font-bold leading-tight tracking-tight"
+   344→              >
+   345→                Where Beauty
+   346→                <br />
+   347→                Meets{' '}
+   348→                <span className="gradient-text">Elegance</span>
+   349→              </motion.h1>
+   350→
+   351→              <motion.p
+   352→                variants={fadeInUp}
+   353→                className="text-lg text-muted-foreground max-w-lg leading-relaxed"
+   354→              >
+   355→                Indulge in our curated collection of beauty services delivered by
+   356→                world-class stylists. Your transformation begins here.
+   357→              </motion.p>
+   358→
+   359→              <motion.div
+   360→                variants={fadeInUp}
+   361→                className="flex flex-col sm:flex-row gap-3 pt-2"
+   362→              >
+   363→                <Button
+   364→                  size="lg"
+   365→                  onClick={goToBooking}
+   366→                  className="bg-rose-600 hover:bg-rose-700 text-white pulse-glow text-base px-8"
+   367→                >
+   368→                  Book Appointment
+   369→                  <ChevronRight className="h-4 w-4" />
+   370→                </Button>
+   371→                <Button
+   372→                  size="lg"
+   373→                  variant="outline"
+   374→                  onClick={() => scrollToSection('services')}
+   375→                  className="text-base px-8"
+   376→                >
+   377→                  View Services
+   378→                </Button>
+   379→              </motion.div>
+   380→
+   381→              {/* Social proof */}
+   382→              <motion.div
+   383→                variants={fadeInUp}
+   384→                className="flex items-center gap-4 pt-4"
+   385→              >
+   386→                <div className="flex -space-x-2">
+   387→                  {['SA', 'JK', 'LM', 'RP'].map((initials, i) => (
+   388→                    <Avatar key={i} className="h-9 w-9 border-2 border-background">
+   389→                      <AvatarFallback className="text-xs bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300">
+   390→                        {initials}
+   391→                      </AvatarFallback>
+   392→                    </Avatar>
+   393→                  ))}
+   394→                </div>
+   395→                <div className="text-sm">
+   396→                  <div className="flex items-center gap-1 text-amber-500">
+   397→                    {Array.from({ length: 5 }).map((_, i) => (
+   398→                      <Star key={i} className="h-3.5 w-3.5 fill-current" />
+   399→                    ))}
+   400→                  </div>
+   401→                  <span className="text-muted-foreground">
+   402→                    Loved by 2,000+ clients
+   403→                  </span>
+   404→                </div>
+   405→              </motion.div>
+   406→            </motion.div>
+   407→
+   408→            {/* Right side — Today's availability card */}
+   409→            <motion.div
+   410→              initial={{ opacity: 0, x: 40 }}
+   411→              animate={{ opacity: 1, x: 0 }}
+   412→              transition={{ duration: 0.7, delay: 0.3, ease: 'easeOut' }}
+   413→              className="flex justify-center lg:justify-end"
+   414→            >
+   415→              <Card className="w-full max-w-sm border-rose-200/60 dark:border-rose-800/30 bg-gradient-to-br from-white to-rose-50/50 dark:from-card dark:to-rose-950/10 shadow-lg shadow-rose-200/30 dark:shadow-rose-900/10">
+   416→                <CardHeader className="pb-2">
+   417→                  <div className="flex items-center gap-2 text-rose-600">
+   418→                    <Calendar className="h-5 w-5" />
+   419→                    <CardTitle className="text-base font-semibold">
+   420→                      Today&apos;s Availability
+   421→                    </CardTitle>
+   422→                  </div>
+   423→                  <p className="text-sm text-muted-foreground">{todayStr}</p>
+   424→                </CardHeader>
+   425→                <CardContent className="space-y-4">
+   426→                  <div className="flex items-center justify-between rounded-lg bg-rose-50 dark:bg-rose-950/30 p-3">
+   427→                    <div className="flex items-center gap-2">
+   428→                      <Clock className="h-4 w-4 text-rose-500" />
+   429→                      <span className="text-sm font-medium">
+   430→                        Available Slots
+   431→                      </span>
+   432→                    </div>
+   433→                    <Badge className="bg-rose-600 text-white hover:bg-rose-700 border-0">
+   434→                      3 left
+   435→                    </Badge>
+   436→                  </div>
+   437→
+   438→                  <div className="space-y-2.5">
+   439→                    <div className="flex items-center justify-between text-sm">
+   440→                      <span className="text-muted-foreground">10:00 AM</span>
+   441→                      <span className="inline-block h-2 w-2 rounded-full bg-rose-500" />
+   442→                    </div>
+   443→                    <div className="flex items-center justify-between text-sm">
+   444→                      <span className="text-muted-foreground">2:00 PM</span>
+   445→                      <span className="inline-block h-2 w-2 rounded-full bg-rose-500" />
+   446→                    </div>
+   447→                    <div className="flex items-center justify-between text-sm">
+   448→                      <span className="text-muted-foreground">4:30 PM</span>
+   449→                      <span className="inline-block h-2 w-2 rounded-full bg-rose-500" />
+   450→                    </div>
+   451→                  </div>
+   452→
+   453→                  <Button
+   454→                    onClick={goToBooking}
+   455→                    className="w-full bg-rose-600 hover:bg-rose-700 text-white"
+   456→                  >
+   457→                    Book a Slot
+   458→                    <ChevronRight className="h-4 w-4" />
+   459→                  </Button>
+   460→
+   461→                  <p className="text-xs text-center text-muted-foreground">
+   462→                    <Users className="h-3 w-3 inline mr-1" />
+   463→                    12 appointments booked today
+   464→                  </p>
+   465→                </CardContent>
+   466→              </Card>
+   467→            </motion.div>
+   468→          </div>
+   469→        </div>
+   470→      </section>
+   471→
+   472→      {/* ============================================================ */}
+   473→      {/*  SERVICES SECTION                                              */
+   474→      {/* ============================================================ */}
+   475→      <section id="services" className="py-20 md:py-28">
+   476→        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+   477→          <motion.div
+   478→            initial="hidden"
+   479→            whileInView="visible"
+   480→            viewport={{ once: true, margin: '-80px' }}
+   481→            variants={staggerContainer}
+   482→            className="text-center mb-14"
+   483→          >
+   484→            <motion.div variants={fadeInUp}>
+   485→              <Badge
+   486→                variant="outline"
+   487→                className="text-rose-600 border-rose-300 dark:border-rose-700 dark:text-rose-400 mb-4"
+   488→              >
+   489→                What We Offer
+   490→              </Badge>
+   491→            </motion.div>
+   492→            <motion.h2
+   493→              variants={fadeInUp}
+   494→              className="text-3xl sm:text-4xl font-bold tracking-tight"
+   495→            >
+   496→              Our <span className="gradient-text">Services</span>
+   497→            </motion.h2>
+   498→            <motion.p
+   499→              variants={fadeInUp}
+   500→              className="text-muted-foreground mt-3 max-w-2xl mx-auto"
+   501→            >
+   502→              From precision haircuts to relaxing spa treatments, we offer a
+   503→              comprehensive range of services tailored to your needs.
+   504→            </motion.p>
+   505→          </motion.div>
+   506→
+   507→          {loadingServices ? (
+   508→            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+   509→              {Array.from({ length: 6 }).map((_, i) => (
+   510→                <ServiceCardSkeleton key={i} />
+   511→              ))}
+   512→            </div>
+   513→          ) : services.length > 0 ? (
+   514→            <motion.div
+   515→              initial="hidden"
+   516→              whileInView="visible"
+   517→              viewport={{ once: true, margin: '-60px' }}
+   518→              variants={staggerContainer}
+   519→              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"
+   520→            >
+   521→              {services.map((service) => (
+   522→                <motion.div
+   523→                  key={service.id}
+   524→                  variants={fadeInUp}
+   525→                  whileHover={{ y: -4, transition: { duration: 0.2 } }}
+   526→                >
+   527→                  <Card className="py-0 gap-0 overflow-hidden h-full flex flex-col hover:shadow-md transition-shadow">
+   528→                    <CardHeader className="pb-2">
+   529→                      <Badge
+   530→                        className={`${getCategoryClasses(
+   531→                          service.category
+   532→                        )} border-0 self-start`}
+   533→                      >
+   534→                        {service.category}
+   535→                      </Badge>
+   536→                      <CardTitle className="text-lg pt-1">
+   537→                        {service.name}
+   538→                      </CardTitle>
+   539→                    </CardHeader>
+   540→                    <CardContent className="flex flex-col flex-1 gap-3">
+   541→                      <p className="text-sm text-muted-foreground line-clamp-2">
+   542→                        {service.description ??
+   543→                          'Professional treatment delivered with care and expertise.'}
+   544→                      </p>
+   545→                      <div className="flex items-center gap-4 text-sm text-muted-foreground pt-1">
+   546→                        <span className="flex items-center gap-1">
+   547→                          <Clock className="h-3.5 w-3.5" />
+   548→                          {service.duration} min
+   549→                        </span>
+   550→                        <span className="font-semibold text-foreground">
+   551→                          ${service.price.toFixed(2)}
+   552→                        </span>
+   553→                      </div>
+   554→                      <div className="mt-auto pt-2">
+   555→                        <Button
+   556→                          onClick={() => handleBookService(service)}
+   557→                          className="w-full bg-rose-600 hover:bg-rose-700 text-white"
+   558→                        >
+   559→                          Book Now
+   560→                          <ChevronRight className="h-4 w-4" />
+   561→                        </Button>
+   562→                      </div>
+   563→                    </CardContent>
+   564→                  </Card>
+   565→                </motion.div>
+   566→              ))}
+   567→            </motion.div>
+   568→          ) : (
+   569→            <p className="text-center text-muted-foreground py-12">
+   570→              No services available at the moment.
+   571→            </p>
+   572→          )}
+   573→        </div>
+   574→      </section>
+   575→
+   576→      {/* ============================================================ */}
+   577→      {/*  TEAM SECTION                                                  */
+   578→      {/* ============================================================ */}
+   579→      <section id="team" className="py-20 md:py-28 bg-secondary/40">
+   580→        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+   581→          <motion.div
+   582→            initial="hidden"
+   583→            whileInView="visible"
+   584→            viewport={{ once: true, margin: '-80px' }}
+   585→            variants={staggerContainer}
+   586→            className="text-center mb-14"
+   587→          >
+   588→            <motion.div variants={fadeInUp}>
+   589→              <Badge
+   590→                variant="outline"
+   591→                className="text-rose-600 border-rose-300 dark:border-rose-700 dark:text-rose-400 mb-4"
+   592→              >
+   593→                Our Team
+   594→              </Badge>
+   595→            </motion.div>
+   596→            <motion.h2
+   597→              variants={fadeInUp}
+   598→              className="text-3xl sm:text-4xl font-bold tracking-tight"
+   599→            >
+   600→              Meet Our <span className="gradient-text">Experts</span>
+   601→            </motion.h2>
+   602→            <motion.p
+   603→              variants={fadeInUp}
+   604→              className="text-muted-foreground mt-3 max-w-2xl mx-auto"
+   605→            >
+   606→              Our talented team of professionals brings years of experience and
+   607→              passion to every appointment.
+   608→            </motion.p>
+   609→          </motion.div>
+   610→
+   611→          {loadingStaff ? (
+   612→            <div className="flex gap-4 overflow-x-auto pb-4 custom-scrollbar">
+   613→              {Array.from({ length: 4 }).map((_, i) => (
+   614→                <StaffCardSkeleton key={i} />
+   615→              ))}
+   616→            </div>
+   617→          ) : staff.length > 0 ? (
+   618→            <motion.div
+   619→              initial="hidden"
+   620→              whileInView="visible"
+   621→              viewport={{ once: true, margin: '-60px' }}
+   622→              variants={staggerContainer}
+   623→              className="flex gap-4 overflow-x-auto pb-4 custom-scrollbar"
+   624→            >
+   625→              {staff.map((member) => (
+   626→                <motion.div
+   627→                  key={member.id}
+   628→                  variants={fadeInUp}
+   629→                  className="min-w-[260px] max-w-[280px] flex-shrink-0"
+   630→                  whileHover={{ y: -4, transition: { duration: 0.2 } }}
+   631→                >
+   632→                  <Card className="py-0 gap-0 h-full">
+   633→                    <CardContent className="flex flex-col items-center gap-3 pt-6 pb-6 text-center">
+   634→                      <Avatar className="h-16 w-16">
+   635→                        <AvatarFallback className="text-lg bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300">
+   636→                          {getInitials(member.name)}
+   637→                        </AvatarFallback>
+   638→                      </Avatar>
+   639→                      <div>
+   640→                        <h3 className="font-semibold text-base">
+   641→                          {member.name}
+   642→                        </h3>
+   643→                        <Badge
+   644→                          variant="secondary"
+   645→                          className="mt-1 text-xs"
+   646→                        >
+   647→                          {member.role}
+   648→                        </Badge>
+   649→                      </div>
+   650→                      <p className="text-sm text-muted-foreground line-clamp-3">
+   651→                        {member.bio ??
+   652→                          'Experienced professional dedicated to making you look and feel your best.'}
+   653→                      </p>
+   654→                    </CardContent>
+   655→                  </Card>
+   656→                </motion.div>
+   657→              ))}
+   658→            </motion.div>
+   659→          ) : (
+   660→            <p className="text-center text-muted-foreground py-12">
+   661→              No team members to display.
+   662→            </p>
+   663→          )}
+   664→        </div>
+   665→      </section>
+   666→
+   667→      {/* ============================================================ */}
+   668→      {/*  WHY CHOOSE US SECTION                                         */
+   669→      {/* ============================================================ */}
+   670→      <section className="py-20 md:py-28">
+   671→        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+   672→          <motion.div
+   673→            initial="hidden"
+   674→            whileInView="visible"
+   675→            viewport={{ once: true, margin: '-80px' }}
+   676→            variants={staggerContainer}
+   677→            className="text-center mb-14"
+   678→          >
+   679→            <motion.div variants={fadeInUp}>
+   680→              <Badge
+   681→                variant="outline"
+   682→                className="text-rose-600 border-rose-300 dark:border-rose-700 dark:text-rose-400 mb-4"
+   683→              >
+   684→                Why Luxe
+   685→              </Badge>
+   686→            </motion.div>
+   687→            <motion.h2
+   688→              variants={fadeInUp}
+   689→              className="text-3xl sm:text-4xl font-bold tracking-tight"
+   690→            >
+   691→              Why Choose <span className="gradient-text">Us</span>
+   692→            </motion.h2>
+   693→          </motion.div>
+   694→
+   695→          <motion.div
+   696→            initial="hidden"
+   697→            whileInView="visible"
+   698→            viewport={{ once: true, margin: '-60px' }}
+   699→            variants={staggerContainer}
+   700→            className="grid grid-cols-1 md:grid-cols-3 gap-6"
+   701→          >
+   702→            {/* Expert Stylists */}
+   703→            <motion.div variants={fadeInUp}>
+   704→              <Card className="py-0 gap-0 text-center h-full hover:shadow-md transition-shadow">
+   705→                <CardContent className="flex flex-col items-center gap-4 pt-8 pb-8">
+   706→                  <div className="flex h-14 w-14 items-center justify-center rounded-full bg-rose-100 dark:bg-rose-900/30">
+   707→                    <Award className="h-7 w-7 text-rose-600 dark:text-rose-400" />
+   708→                  </div>
+   709→                  <CardTitle className="text-lg">Expert Stylists</CardTitle>
+   710→                  <p className="text-sm text-muted-foreground max-w-xs">
+   711→                    Our team of certified professionals brings decades of
+   712→                    combined experience and ongoing training in the latest
+   713→                    techniques.
+   714→                  </p>
+   715→                </CardContent>
+   716→              </Card>
+   717→            </motion.div>
+   718→
+   719→            {/* Premium Products */}
+   720→            <motion.div variants={fadeInUp}>
+   721→              <Card className="py-0 gap-0 text-center h-full hover:shadow-md transition-shadow">
+   722→                <CardContent className="flex flex-col items-center gap-4 pt-8 pb-8">
+   723→                  <div className="flex h-14 w-14 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/30">
+   724→                    <Sparkles className="h-7 w-7 text-amber-600 dark:text-amber-400" />
+   725→                  </div>
+   726→                  <CardTitle className="text-lg">Premium Products</CardTitle>
+   727→                  <p className="text-sm text-muted-foreground max-w-xs">
+   728→                    We exclusively use top-tier, salon-grade products from
+   729→                    leading brands to ensure the best results for your hair,
+   730→                    skin, and nails.
+   731→                  </p>
+   732→                </CardContent>
+   733→              </Card>
+   734→            </motion.div>
+   735→
+   736→            {/* Easy Booking */}
+   737→            <motion.div variants={fadeInUp}>
+   738→              <Card className="py-0 gap-0 text-center h-full hover:shadow-md transition-shadow">
+   739→                <CardContent className="flex flex-col items-center gap-4 pt-8 pb-8">
+   740→                  <div className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/30">
+   741→                    <Calendar className="h-7 w-7 text-emerald-600 dark:text-emerald-400" />
+   742→                  </div>
+   743→                  <CardTitle className="text-lg">Easy Booking</CardTitle>
+   744→                  <p className="text-sm text-muted-foreground max-w-xs">
+   745→                    Book your appointment in seconds with our seamless online
+   746→                    system. Choose your service, stylist, and time — all in
+   747→                    one place.
+   748→                  </p>
+   749→                </CardContent>
+   750→              </Card>
+   751→            </motion.div>
+   752→          </motion.div>
+   753→        </div>
+   754→      </section>
+   755→
+   756→      {/* ============================================================ */}
+   757→      {/*  CTA SECTION                                                   */
+   758→      {/* ============================================================ */}
+   759→      <section className="py-20 md:py-28 bg-rose-600 dark:bg-rose-800">
+   760→        <motion.div
+   761→          initial="hidden"
+   762→          whileInView="visible"
+   763→          viewport={{ once: true, margin: '-80px' }}
+   764→          variants={staggerContainer}
+   765→          className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 text-center"
+   766→        >
+   767→          <motion.h2
+   768→            variants={fadeInUp}
+   769→            className="text-3xl sm:text-4xl font-bold tracking-tight text-white"
+   770→          >
+   771→            Ready for a Transformation?
+   772→          </motion.h2>
+   773→          <motion.p
+   774→            variants={fadeInUp}
+   775→            className="text-rose-100 dark:text-rose-200 mt-4 max-w-xl mx-auto text-lg"
+   776→          >
+   777→            Treat yourself to the luxury you deserve. Book your appointment
+   778→            today and let our experts bring out your best.
+   779→          </motion.p>
+   780→          <motion.div variants={fadeInUp} className="mt-8">
+   781→            <Button
+   782→              size="lg"
+   783→              onClick={goToBooking}
+   784→              className="bg-white text-rose-600 hover:bg-rose-50 dark:bg-rose-950 dark:text-rose-300 dark:hover:bg-rose-900 text-base px-8 shadow-lg"
+   785→            >
+   786→              Book Your Appointment
+   787→              <ChevronRight className="h-4 w-4" />
+   788→            </Button>
+   789→          </motion.div>
+   790→        </motion.div>
+   791→      </section>
+   792→
+   793→      {/* ============================================================ */}
+   794→      {/*  FOOTER                                                        */
+   795→      {/* ============================================================ */}
+   796→      <footer className="bg-card border-t py-12 mt-auto">
+   797→        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+   798→          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+   799→            {/* Brand */}
+   800→            <div className="space-y-4">
+   801→              <div className="flex items-center gap-2">
+   802→                <Scissors className="h-5 w-5 text-rose-600" />
+   803→                <span className="text-lg font-bold gradient-text">Luxe</span>
+   804→              </div>
+   805→              <p className="text-sm text-muted-foreground leading-relaxed">
+   806→                Where beauty meets elegance. Premium salon services tailored
+   807→                to make you look and feel extraordinary.
+   808→              </p>
+   809→            </div>
+   810→
+   811→            {/* Quick Links */}
+   812→            <div className="space-y-4">
+   813→              <h4 className="text-sm font-semibold">Quick Links</h4>
+   814→              <ul className="space-y-2 text-sm text-muted-foreground">
+   815→                <li>
+   816→                  <button
+   817→                    onClick={() => scrollToSection('services')}
+   818→                    className="hover:text-foreground transition-colors"
+   819→                  >
+   820→                    Services
+   821→                  </button>
+   822→                </li>
+   823→                <li>
+   824→                  <button
+   825→                    onClick={() => scrollToSection('team')}
+   826→                    className="hover:text-foreground transition-colors"
+   827→                  >
+   828→                    Our Team
+   829→                  </button>
+   830→                </li>
+   831→                <li>
+   832→                  <button
+   833→                    onClick={goToBooking}
+   834→                    className="hover:text-foreground transition-colors"
+   835→                  >
+   836→                    Book Appointment
+   837→                  </button>
+   838→                </li>
+   839→              </ul>
+   840→            </div>
+   841→
+   842→            {/* Contact Info */}
+   843→            <div className="space-y-4">
+   844→              <h4 className="text-sm font-semibold">Contact</h4>
+   845→              <ul className="space-y-3 text-sm text-muted-foreground">
+   846→                <li className="flex items-start gap-2">
+   847→                  <MapPin className="h-4 w-4 mt-0.5 text-rose-500 flex-shrink-0" />
+   848→                  <span>123 Elegance Avenue, Beauty District, NY 10001</span>
+   849→                </li>
+   850→                <li className="flex items-center gap-2">
+   851→                  <Phone className="h-4 w-4 text-rose-500 flex-shrink-0" />
+   852→                  <span>+1 (555) 123-4567</span>
+   853→                </li>
+   854→              </ul>
+   855→            </div>
+   856→
+   857→            {/* Hours */}
+   858→            <div className="space-y-4">
+   859→              <h4 className="text-sm font-semibold">Hours</h4>
+   860→              <ul className="space-y-1.5 text-sm text-muted-foreground">
+   861→                <li className="flex justify-between">
+   862→                  <span>Mon – Fri</span>
+   863→                  <span>9:00 AM – 8:00 PM</span>
+   864→                </li>
+   865→                <li className="flex justify-between">
+   866→                  <span>Saturday</span>
+   867→                  <span>9:00 AM – 6:00 PM</span>
+   868→                </li>
+   869→                <li className="flex justify-between">
+   870→                  <span>Sunday</span>
+   871→                  <span>10:00 AM – 4:00 PM</span>
+   872→                </li>
+   873→              </ul>
+   874→            </div>
+   875→          </div>
+   876→
+   877→          {/* Bottom bar */}
+   878→          <div className="mt-10 pt-6 border-t text-center text-sm text-muted-foreground">
+   879→            <p>&copy; {new Date().getFullYear()} Luxe Salon. All rights reserved.</p>
+   880→          </div>
+   881→        </div>
+   882→      </footer>
+   883→    </div>
+   884→  );
+   885→}
+   886→
